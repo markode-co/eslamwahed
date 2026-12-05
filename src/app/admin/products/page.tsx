@@ -1,37 +1,6 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { requireAdmin } from "@/lib/supabase/queries";
-import { createClient } from "@/lib/supabase/server";
-import { formatCurrency } from "@/lib/utils/format";
-
-export default async function AdminProductsPage() {
-  await requireAdmin();
-  const supabase = await createClient();
-  const { data: products } = await supabase.from("products").select("*, categories(*)").order("created_at", { ascending: false });
-
-  return (
-    <section className="mx-auto max-w-7xl px-4 py-10">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-3xl font-black">المنتجات</h1>
-        <Button asChild><Link href="/admin/products/new">إضافة منتج</Link></Button>
-      </div>
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-        <Table>
-          <THead><TR><TH>المنتج</TH><TH>السعر</TH><TH>المخزون</TH><TH>الحالة</TH><TH /></TR></THead>
-          <TBody>
-            {products?.map((product) => (
-              <TR key={product.id}>
-                <TD className="font-bold">{product.name}</TD>
-                <TD>{formatCurrency(product.sale_price ?? product.price)}</TD>
-                <TD>{product.stock}</TD>
-                <TD>{product.status}</TD>
-                <TD><Button asChild size="sm" variant="outline"><Link href={`/admin/products/${product.id}`}>تعديل</Link></Button></TD>
-              </TR>
-            ))}
-          </TBody>
-        </Table>
-      </div>
-    </section>
-  );
-}
+import { requireDashboardRole } from '@/lib/auth/dashboard';
+import { dashboardSections } from '@/lib/auth/roles';
+import Link from 'next/link';
+import { egp } from '@/lib/utils';
+import { ProductSuccessNotice } from './product-success-notice';
+export default async function AdminProducts(){const {db}=await requireDashboardRole(dashboardSections.products);const {data:products}=db?await db.from('products').select('id,name_ar,sku,price,stock,status').order('created_at',{ascending:false}).limit(100):{data:[]};return <main className="mx-auto max-w-7xl px-5 py-10"><ProductSuccessNotice/><div className="flex items-center justify-between"><div><h1 className="text-3xl font-bold">المنتجات</h1><p className="mt-2 text-sm text-[#68746d]">قائمة المنتجات وحالة المخزون</p></div><Link href="/admin/products/new" className="rounded-lg bg-[#174c3c] px-4 py-3 text-sm font-semibold text-white">إضافة منتج</Link></div><div className="mt-8 overflow-x-auto rounded-xl bg-white"><table className="w-full text-right text-sm"><thead className="bg-[#edf0eb]"><tr>{['المنتج','SKU','السعر','المخزون','الحالة'].map(x=><th className="p-4" key={x}>{x}</th>)}</tr></thead><tbody>{(products??[]).map(p=><tr key={p.id} className="border-t"><td className="p-4"><Link className="font-semibold text-[#174c3c] hover:underline" href={`/admin/products/${p.id}`}>{p.name_ar}</Link></td><td className="p-4">{p.sku??'—'}</td><td className="p-4">{egp(p.price)}</td><td className="p-4">{p.stock}</td><td className="p-4">{p.status}</td></tr>)}</tbody></table>{!products?.length&&<p className="p-8 text-center text-sm text-[#68746d]">لا توجد منتجات. أضف أول منتج للبدء.</p>}</div></main>}

@@ -1,91 +1,98 @@
-import { NextResponse } from "next/server";
-import { checkoutSchema } from "@/lib/validations";
-import { createClient } from "@/lib/supabase/server";
+import { randomUUID } from 'node:crypto';
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { createClient } from '@/lib/supabase/server';
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+const schema=z.object({
+  name:z.string().trim().min(2).max(120),
+  phone:z.string().trim().min(10).max(18),
+  governorate:z.string().trim().min(2).max(100),
+  address:z.string().trim().min(5).max(500),
+  notes:z.string().max(500).optional(),
+  paymentMethod:z.enum(['cod','bank_transfer','instapay','vodafone_cash']),
+  items:z.array(z.object({productId:z.string().uuid(),quantity:z.number().int().min(1).max(20)})).min(1).max(30),
+  idempotencyKey:z.string().uuid()
+});
 
-  const parsed = checkoutSchema.safeParse(await request.json());
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message }, { status: 400 });
+export async function POST(request:Request){
+  const contentType=request.headers.get('content-type')??'';
+  let raw:Record<string,unknown>;
+  let proof:File|null=null;
+  if(contentType.includes('multipart/form-data')){
+    const form=await request.formData().catch(()=>null);
+    if(!form)return NextResponse.json({error:'بيانات الطلب غير صالحة.'},{status:400});
+    let items:unknown;
+    try{items=JSON.parse(String(form.get('items')??'[]'));}catch{items=[];}
+    raw={
+      name:form.get('name'),phone:form.get('phone'),governorate:form.get('governorate'),
+      address:form.get('address'),notes:String(form.get('notes')??''),
+      paymentMethod:form.get('paymentMethod'),items,idempotencyKey:form.get('idempotencyKey')
+    };
+    const uploaded=form.get('proof');
+    if(uploaded instanceof File)proof=uploaded;
+  }else{
+    raw=await request.json().catch(()=>({}));
+  }
 
-  const { data: cart } = await supabase.from("cart_items").select("*, products(*)").eq("user_id", user.id);
-  if (!cart?.length) return NextResponse.json({ error: "السلة فارغة" }, { status: 400 });
+  const parsed=schema.safeParse(raw);
+  if(!parsed.success)return NextResponse.json({error:'راجع بيانات الطلب وأعد المحاولة.'},{status:400});
 
-  for (const item of cart) {
-    if (!item.products || item.products.stock < item.quantity) {
-      return NextResponse.json({ error: `الكمية غير متاحة للمنتج ${item.products?.name ?? ""}` }, { status: 400 });
+  if(parsed.data.paymentMethod==='instapay'||parsed.data.paymentMethod==='vodafone_cash'){
+    if(!proof||proof.size===0)return NextResponse.json({error:'يرجى رفع صورة إيصال الدفع.'},{status:400});
+    if(proof.size>5*1024*1024)return NextResponse.json({error:'حجم صورة الإيصال يجب ألا يتجاوز 5 ميجابايت.'},{status:413});
+    if(!['image/jpeg','image/png','image/webp'].includes(proof.type))return NextResponse.json({error:'صيغة الإيصال المدعومة: JPG أو PNG أو WebP.'},{status:415});
+  }
+
+  const supabase=await createClient();
+  if(!supabase)return NextResponse.json({error:'إعداد قاعدة البيانات غير مكتمل.'},{status:503});
+  const {data,error}=await supabase.rpc('place_order',{
+    p_name:parsed.data.name,p_phone:parsed.data.phone,p_address:parsed.data.address,
+    p_governorate:parsed.data.governorate,p_notes:parsed.data.notes??null,
+    p_method:parsed.data.paymentMethod,
+    p_items:parsed.data.items.map(i=>({product_id:i.productId,quantity:i.quantity})),
+    p_key:parsed.data.idempotencyKey
+  });
+  if(error){
+    console.error('Order creation failed',error.message);
+    return NextResponse.json({error:error.message.includes('منتج')?'أحد المنتجات غير متوفر بالكمية المطلوبة.':error.message.includes('عميل')?'بيانات العميل غير مكتملة.':error.message.includes('دفع')?'طريقة الدفع غير متاحة حاليًا.':'تعذر إنشاء الطلب.'},{status:409});
+  }
+  const orderId=String(data);
+
+  if(proof&&(parsed.data.paymentMethod==='instapay'||parsed.data.paymentMethod==='vodafone_cash')){
+    const bytes=Buffer.from(await proof.arrayBuffer());
+    const valid=proof.type==='image/jpeg'
+      ?bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff
+      :proof.type==='image/png'
+        ?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))
+        :bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+    if(!valid)return NextResponse.json({error:'محتوى الملف لا يطابق نوع صورة الإيصال.'},{status:415});
+
+    const admin=createAdminClient();
+    if(!admin)return NextResponse.json({error:'خدمة رفع الإيصالات غير مضبوطة.'},{status:503});
+    const extension=proof.type==='image/jpeg'?'jpg':proof.type==='image/png'?'png':'webp';
+    const path=`${orderId}/${randomUUID()}.${extension}`;
+    const {error:uploadError}=await admin.storage.from('payment-proofs').upload(path,bytes,{
+      contentType:proof.type,upsert:false,cacheControl:'3600'
+    });
+    if(uploadError){
+      console.error('Payment proof upload failed',uploadError.message);
+      return NextResponse.json({error:'تم إنشاء الطلب لكن تعذر رفع الإيصال. حاول مجددًا برقم الطلب المحفوظ.'},{status:500});
+    }
+    const {data:existing}=await admin.from('payment_proofs').select('id').eq('order_id',orderId).maybeSingle();
+    if(!existing){
+      const {error:proofError}=await admin.from('payment_proofs').insert({order_id:orderId,storage_path:path,status:'pending'});
+      if(proofError){
+        console.error('Payment proof record failed',proofError.message);
+        return NextResponse.json({error:'تم رفع الإيصال لكن تعذر ربطه بالطلب.'},{status:500});
+      }
+    }
+    const {error:updateError}=await admin.from('orders').update({payment_status:'proof_submitted',updated_at:new Date().toISOString()}).eq('id',orderId);
+    if(updateError){
+      console.error('Payment status update failed',updateError.message);
+      return NextResponse.json({error:'تم رفع الإيصال لكن تعذر تحديث حالة الدفع.'},{status:500});
     }
   }
 
-  const subtotal = cart.reduce((sum, item) => sum + (item.products.sale_price ?? item.products.price) * item.quantity, 0);
-  const shipping = subtotal > 2500 ? 0 : 80;
-  let discount = 0;
-  const couponCode = parsed.data.coupon_code?.trim().toUpperCase() || null;
-
-  if (couponCode) {
-    const { data: coupon } = await supabase.from("coupons").select("*").eq("code", couponCode).eq("is_active", true).maybeSingle();
-    const validDates =
-      coupon &&
-      (!coupon.starts_at || new Date(coupon.starts_at) <= new Date()) &&
-      (!coupon.expires_at || new Date(coupon.expires_at) >= new Date()) &&
-      (!coupon.max_uses || coupon.used_count < coupon.max_uses);
-    if (!validDates) return NextResponse.json({ error: "كود الخصم غير صالح" }, { status: 400 });
-    discount = coupon.type === "percent" ? Math.round((subtotal * coupon.value) / 100) : coupon.value;
-    await supabase.from("coupons").update({ used_count: coupon.used_count + 1 }).eq("id", coupon.id);
-  }
-
-  const total = Math.max(0, subtotal + shipping - discount);
-  const orderNumber = `EW-${Date.now().toString(36).toUpperCase()}`;
-  const { data: order, error } = await supabase
-    .from("orders")
-    .insert({
-      user_id: user.id,
-      order_number: orderNumber,
-      status: "pending",
-      customer_name: parsed.data.customer_name,
-      phone: parsed.data.phone,
-      email: parsed.data.email || user.email,
-      address: parsed.data.address,
-      city: parsed.data.city,
-      notes: parsed.data.notes,
-      coupon_code: couponCode,
-      subtotal,
-      shipping,
-      discount,
-      total,
-    })
-    .select()
-    .single();
-
-  if (error || !order) return NextResponse.json({ error: error?.message ?? "تعذر حفظ الطلب" }, { status: 500 });
-
-  await supabase.from("order_items").insert(
-    cart.map((item) => ({
-      order_id: order.id,
-      product_id: item.product_id,
-      product_name: item.products.name,
-      price: item.products.sale_price ?? item.products.price,
-      quantity: item.quantity,
-      selected_color: item.selected_color,
-      selected_size: item.selected_size,
-    })),
-  );
-
-  await Promise.all(
-    cart.map((item) =>
-      supabase
-        .from("products")
-        .update({ stock: Math.max(0, item.products.stock - item.quantity), sales_count: item.products.sales_count + item.quantity })
-        .eq("id", item.product_id),
-    ),
-  );
-
-  await supabase.from("cart_items").delete().eq("user_id", user.id);
-  await supabase.from("notifications").insert({ user_id: user.id, title: "طلب جديد", body: `تم إنشاء الطلب ${orderNumber}`, type: "order", payload: { order_id: order.id } });
-
-  return NextResponse.json({ ok: true, order_number: orderNumber });
+  return NextResponse.json({orderReference:orderId},{status:201});
 }

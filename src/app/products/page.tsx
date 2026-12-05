@@ -1,45 +1,5 @@
-import { Metadata } from "next";
-import { ProductCard } from "@/components/store/product-card";
-import { EmptyState } from "@/components/ui/empty-state";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
-
-export const metadata: Metadata = { title: "المنتجات" };
-
-export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string; sort?: string }> }) {
-  const params = await searchParams;
-  if (!hasSupabaseEnv()) {
-    return (
-      <section className="mx-auto max-w-7xl px-4 py-10">
-        <h1 className="mb-6 text-3xl font-black">المنتجات</h1>
-        <EmptyState title="Supabase غير متصل" description="أضف مفاتيح Supabase في .env.local لعرض المنتجات الحقيقية." />
-      </section>
-    );
-  }
-  const supabase = await createClient();
-  let query = supabase.from("products").select("*, categories(*)").eq("status", "active");
-
-  if (params.q) query = query.ilike("name", `%${params.q}%`);
-  if (params.category) query = query.eq("categories.slug", params.category);
-  if (params.sort === "price_asc") query = query.order("price", { ascending: true });
-  else if (params.sort === "price_desc") query = query.order("price", { ascending: false });
-  else query = query.order("created_at", { ascending: false });
-
-  const { data: products } = await query;
-
-  return (
-    <section className="mx-auto max-w-7xl px-4 py-10">
-      <div className="mb-6">
-        <h1 className="text-3xl font-black">المنتجات</h1>
-        <p className="mt-2 text-zinc-500">بحث مباشر وفلترة عبر رابط الصفحة وقاعدة البيانات.</p>
-      </div>
-      {products?.length ? (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          {products.map((product) => <ProductCard key={product.id} product={product} />)}
-        </div>
-      ) : (
-        <EmptyState title="لا توجد نتائج" description="جرب كلمات بحث مختلفة أو أضف منتجات نشطة من لوحة الإدارة." />
-      )}
-    </section>
-  );
-}
+import type { Metadata } from 'next';
+import { getProducts } from '@/lib/data';
+import { ProductCard } from '@/components/product-card';
+export const metadata: Metadata = { title: 'كل المنتجات' };
+export default async function ProductsPage({searchParams}:{searchParams:Promise<{q?:string;category?:string}>}) { const {q,category}=await searchParams;const term=q?.trim();const products=await getProducts({limit:48,term,category}); return <main className="mx-auto min-h-[55vh] max-w-7xl px-5 py-12 lg:px-8"><p className="text-xs font-bold tracking-[.2em] text-[#a47c36]">تشكيلتنا</p><h1 className="mt-2 text-3xl font-bold">{term?`نتائج البحث عن «${q}»`:category?'منتجات القسم':'كل المنتجات'}</h1><p className="mt-3 text-sm text-[#68746d]">معدات وأدوات حلاقة مختارة للمحترفين.</p><form action="/products" className="mt-6 flex max-w-xl gap-2"><input name="q" defaultValue={q} placeholder="ابحث عن ماكينة أو علامة تجارية…" className="min-w-0 flex-1 rounded-lg border bg-white px-4 py-3"/><button className="rounded-lg bg-[#174c3c] px-5 font-semibold text-white">بحث</button></form>{products.length ? <div className="mt-9 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">{products.map(p=><ProductCard key={p.id} product={p}/>)}</div> : <div className="mt-10 rounded-2xl border border-dashed border-[#c9d0c9] bg-white px-6 py-14 text-center"><p className="font-bold">لا توجد منتجات مطابقة</p><p className="mt-2 text-sm text-[#68746d]">{term||category?'جرّب كلمات بحث مختلفة أو اختر قسمًا آخر.':'أضف منتجات من لوحة الإدارة بعد إعداد Supabase.'}</p></div>}</main>; }

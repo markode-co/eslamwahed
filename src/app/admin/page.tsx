@@ -1,62 +1,27 @@
-import Link from "next/link";
-import { Package, ReceiptText, Users, Wallet } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { SalesChart } from "@/components/admin/admin-charts";
-import { requireAdmin } from "@/lib/supabase/queries";
-import { createClient } from "@/lib/supabase/server";
-import { formatCurrency } from "@/lib/utils/format";
+import Link from 'next/link';
+import { ArrowDownLeft, ArrowUpLeft, Boxes, Package, ShoppingBag, Wallet } from 'lucide-react';
+import { requireDashboardRole } from '@/lib/auth/dashboard';
+import { dashboardSections } from '@/lib/auth/roles';
+import { egp } from '@/lib/utils';
 
 export default async function AdminPage() {
-  await requireAdmin();
-  const supabase = await createClient();
-  const [products, orders, users] = await Promise.all([
-    supabase.from("products").select("id", { count: "exact", head: true }),
-    supabase.from("orders").select("total, created_at, status"),
-    supabase.from("users").select("id", { count: "exact", head: true }),
+  const { db } = await requireDashboardRole(dashboardSections.overview);
+  const [productCount, orderCount, pendingCount, delivered, latestOrders, latestProducts, lowStock] = await Promise.all([
+    db.from('products').select('id',{count:'exact',head:true}),
+    db.from('orders').select('id',{count:'exact',head:true}),
+    db.from('orders').select('id',{count:'exact',head:true}).eq('status','pending'),
+    db.from('orders').select('total').eq('status','delivered'),
+    db.from('orders').select('id,order_number,customer_name,total,status,created_at').order('created_at',{ascending:false}).limit(5),
+    db.from('products').select('id,name_ar,price,stock,status,created_at').order('created_at',{ascending:false}).limit(5),
+    db.from('products').select('id,name_ar,stock,low_stock_threshold').filter('stock','lte','low_stock_threshold').limit(6),
   ]);
-  const revenue = (orders.data ?? []).reduce((sum, order) => sum + Number(order.total), 0);
-  const chart = Object.values(
-    (orders.data ?? []).reduce<Record<string, { name: string; total: number }>>((acc, order) => {
-      const name = new Date(order.created_at).toLocaleDateString("ar-EG", { month: "short", day: "numeric" });
-      acc[name] = { name, total: (acc[name]?.total ?? 0) + Number(order.total) };
-      return acc;
-    }, {}),
-  );
-
-  return (
-    <section className="mx-auto max-w-7xl px-4 py-10">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-black">لوحة التحكم</h1>
-          <p className="mt-2 text-zinc-500">إدارة المنتجات والطلبات والمستخدمين والتصدير.</p>
-        </div>
-        <Button asChild variant="secondary"><Link href="/">وضع المستخدم</Link></Button>
-      </div>
-      <div className="grid gap-4 md:grid-cols-4">
-        {[["الأرباح", formatCurrency(revenue), Wallet], ["الطلبات", String(orders.data?.length ?? 0), ReceiptText], ["المنتجات", String(products.count ?? 0), Package], ["المستخدمون", String(users.count ?? 0), Users]].map(([label, value, Icon]) => (
-          <Card key={String(label)}>
-            <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Icon className="h-5 w-5 text-emerald-600" /> {label as string}</CardTitle></CardHeader>
-            <CardContent><strong className="text-2xl">{value as string}</strong></CardContent>
-          </Card>
-        ))}
-      </div>
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_320px]">
-        <Card>
-          <CardHeader><CardTitle>المبيعات</CardTitle></CardHeader>
-          <CardContent><SalesChart data={chart} /></CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle>إجراءات سريعة</CardTitle></CardHeader>
-          <CardContent className="grid gap-3">
-            <Button asChild><Link href="/admin/products/new">إضافة منتج</Link></Button>
-            <Button asChild variant="outline"><Link href="/admin/orders">إدارة الطلبات</Link></Button>
-            <Button asChild variant="outline"><Link href="/admin/users">إدارة المستخدمين</Link></Button>
-            <Button asChild variant="secondary"><a href="/api/admin/export?table=orders&format=xlsx">تصدير Excel</a></Button>
-            <Button asChild variant="secondary"><a href="/api/admin/export?table=orders&format=csv">تصدير CSV</a></Button>
-          </CardContent>
-        </Card>
-      </div>
-    </section>
-  );
+  const revenue=(delivered.data??[]).reduce((sum,order)=>sum+Number(order.total||0),0);
+  const cards=[{title:'إجمالي المنتجات',value:productCount.count??0,icon:Package,note:'منتج في الكتالوج',tone:'bg-[#e8f1ec] text-[#174c3c]'}, {title:'كل الطلبات',value:orderCount.count??0,icon:ShoppingBag,note:'طلب مسجل',tone:'bg-[#edf0fa] text-[#4f5d9b]'}, {title:'طلبات جديدة',value:pendingCount.count??0,icon:ArrowDownLeft,note:'بانتظار المعالجة',tone:'bg-[#fff3df] text-[#a87424]'}, {title:'المبيعات المكتملة',value:egp(revenue),icon:Wallet,note:'إجمالي الطلبات المسلّمة',tone:'bg-[#f7e9e7] text-[#a45148]'}];
+  const statusNames:Record<string,string>={pending:'جديد',confirmed:'مؤكد',processing:'قيد التجهيز',shipped:'تم الشحن',delivered:'مكتمل',cancelled:'ملغي',refunded:'مسترد'};
+  return <div className="space-y-7"><div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-bold tracking-[.16em] text-[#a47c36]">نظرة عامة</p><h1 className="mt-2 text-3xl font-bold text-[#172d25]">مرحبًا بك في إدارة المتجر</h1><p className="mt-2 text-sm text-[#758179]">ملخص مباشر لأداء متجرك وعملياته.</p></div><span className="rounded-full border border-[#e1e6e1] bg-white px-4 py-2 text-xs text-[#68746d]">البيانات مباشرة من قاعدة البيانات</span></div>
+    <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map(({title,value,icon:Icon,note,tone})=><article key={title} className="rounded-2xl border border-[#e9ede8] bg-white p-5 shadow-sm shadow-[#183529]/[.025]"><div className="flex items-start justify-between"><div><p className="text-sm text-[#6f7a73]">{title}</p><b className="mt-3 block text-3xl font-bold text-[#1d2d25]">{value}</b></div><span className={`grid size-11 place-items-center rounded-xl ${tone}`}><Icon size={20}/></span></div><p className="mt-4 text-xs text-[#98a19b]">{note}</p></article>)}</section>
+    <section className="grid gap-5 xl:grid-cols-[1.3fr_.7fr]"><article className="overflow-hidden rounded-2xl border border-[#e9ede8] bg-white"><div className="flex items-center justify-between border-b border-[#eef1ee] p-5"><div><h2 className="font-bold">أحدث الطلبات</h2><p className="mt-1 text-xs text-[#89938d]">آخر العمليات المسجلة</p></div><Link href="/admin/orders" className="flex items-center gap-1 text-xs font-bold text-[#174c3c]">كل الطلبات <ArrowUpLeft size={14}/></Link></div>{latestOrders.data?.length?<div className="divide-y divide-[#f0f2f0]">{latestOrders.data.map(order=><div key={order.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"><div><b className="text-sm">طلب #{order.order_number}</b><p className="mt-1 text-xs text-[#89938d]">{order.customer_name} · {new Date(order.created_at).toLocaleDateString('ar-EG')}</p></div><div className="flex items-center gap-3"><b className="text-sm">{egp(order.total)}</b><span className="rounded-full bg-[#f2f5f2] px-2.5 py-1 text-[11px]">{statusNames[order.status]??order.status}</span></div></div>)}</div>:<p className="p-10 text-center text-sm text-[#89938d]">لا توجد طلبات حتى الآن.</p>}</article>
+      <article className="overflow-hidden rounded-2xl border border-[#e9ede8] bg-white"><div className="border-b border-[#eef1ee] p-5"><h2 className="font-bold">تنبيه المخزون</h2><p className="mt-1 text-xs text-[#89938d]">منتجات قاربت على النفاد</p></div>{lowStock.data?.length?<div className="divide-y divide-[#f0f2f0]">{lowStock.data.map(product=><div key={product.id} className="flex items-center justify-between gap-3 px-5 py-4"><span className="truncate text-sm">{product.name_ar}</span><span className="shrink-0 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">{product.stock} متبقي</span></div>)}</div>:<div className="p-8 text-center"><Boxes className="mx-auto text-[#9eaa9f]"/><p className="mt-3 text-sm text-[#89938d]">لا توجد تنبيهات مخزون.</p></div>}<Link href="/admin/inventory" className="flex items-center justify-center gap-1 border-t border-[#eef1ee] p-4 text-xs font-bold text-[#174c3c]">إدارة المخزون <ArrowUpLeft size={14}/></Link></article></section>
+    <section className="overflow-hidden rounded-2xl border border-[#e9ede8] bg-white"><div className="flex items-center justify-between border-b border-[#eef1ee] p-5"><div><h2 className="font-bold">منتجات أضيفت حديثًا</h2><p className="mt-1 text-xs text-[#89938d]">أحدث عناصر الكتالوج</p></div><Link href="/admin/products" className="text-xs font-bold text-[#174c3c]">إدارة المنتجات</Link></div>{latestProducts.data?.length?<div className="grid divide-y divide-[#f0f2f0] sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-5">{latestProducts.data.map(product=><Link href={`/admin/products/${product.id}`} key={product.id} className="p-5 transition hover:bg-[#fafbf9]"><p className="truncate text-sm font-bold">{product.name_ar}</p><div className="mt-3 flex items-center justify-between gap-2 text-xs"><span className="font-semibold text-[#174c3c]">{egp(product.price)}</span><span className="text-[#89938d]">مخزون {product.stock}</span></div></Link>)}</div>:<p className="p-8 text-center text-sm text-[#89938d]">لا توجد منتجات مضافة بعد.</p>}</section>
+  </div>;
 }

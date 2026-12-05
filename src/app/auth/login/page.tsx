@@ -1,173 +1,23 @@
-"use client";
+import Link from 'next/link';
+import { ArrowLeft, BadgeCheck, PackageCheck, ShieldCheck, Sparkles } from 'lucide-react';
+import { LoginForm } from './login-form';
 
-import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { CircleUserRound, Mail, Settings } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { createClient, hasBrowserSupabaseEnv } from "@/lib/supabase/client";
-import { useToast } from "@/components/layout/toast-provider";
-
-function MissingSupabaseConfig() {
-  return (
-    <section className="mx-auto flex min-h-[70vh] max-w-md items-center px-4 py-10">
-      <Card className="w-full">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Settings className="h-5 w-5 text-emerald-600" />
-            إعداد Supabase مطلوب
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm leading-7 text-zinc-600 dark:text-zinc-300">
-          <p>صفحة الدخول تحتاج مفاتيح Supabase حتى تعمل المصادقة فعليا.</p>
-          <p>
-            أنشئ ملف{" "}
-            <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-900">
-              .env.local
-            </code>{" "}
-            من{" "}
-            <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-900">
-              .env.example
-            </code>{" "}
-            ثم أضف:
-          </p>
-          <ul className="list-inside list-disc">
-            <li>NEXT_PUBLIC_SUPABASE_URL</li>
-            <li>NEXT_PUBLIC_SUPABASE_ANON_KEY</li>
-          </ul>
-          <p>بعدها أعد تشغيل خادم التطوير.</p>
-        </CardContent>
-      </Card>
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const { next } = await searchParams;
+  return <main className="mx-auto grid min-h-[calc(100svh-76px)] max-w-7xl items-center gap-10 px-4 py-10 sm:px-8 lg:grid-cols-[1fr_.9fr] lg:gap-16 lg:py-16">
+    <section className="relative hidden min-h-[610px] overflow-hidden rounded-[2rem] bg-[#123c30] p-10 text-white shadow-2xl shadow-[#123c30]/10 lg:flex lg:flex-col lg:justify-between">
+      <div className="absolute -left-28 -top-28 size-96 rounded-full border border-white/10"/><div className="absolute -left-12 -top-12 size-64 rounded-full border border-white/10"/><div className="absolute -bottom-40 -right-24 size-[28rem] rounded-full bg-[#d0ad68]/10 blur-3xl"/>
+      <div className="relative flex items-center gap-3"><span className="grid size-12 place-items-center rounded-2xl bg-[#d2b16f] text-xl font-black text-[#15382e]">إ</span><div><b className="block text-lg">إسلام وحيد</b><span className="text-xs tracking-[.2em] text-white/60">ESLAM WAHED</span></div></div>
+      <div className="relative max-w-lg"><span className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs text-[#e5d2a8]"><Sparkles size={14}/> تجربة تسوق مصممة للمحترفين</span><h1 className="text-5xl font-bold leading-[1.35]">أدواتك المفضلة،<br/><span className="text-[#d6b875]">في مكان واحد.</span></h1><p className="mt-5 max-w-md text-base leading-8 text-white/70">سجّل دخولك لمتابعة طلباتك، حفظ منتجاتك المفضلة، والاستمتاع بتجربة أسهل في كل زيارة.</p>
+        <div className="mt-9 grid gap-4 text-sm text-white/85"><div className="flex items-center gap-3"><PackageCheck className="text-[#d6b875]" size={19}/> متابعة سهلة لكل طلباتك</div><div className="flex items-center gap-3"><ShieldCheck className="text-[#d6b875]" size={19}/> حسابك وبياناتك في أمان</div><div className="flex items-center gap-3"><BadgeCheck className="text-[#d6b875]" size={19}/> منتجات مختارة بعناية</div></div>
+      </div><div className="relative flex items-center justify-between text-xs text-white/45"><span>عناية بالتفاصيل. ثقة في كل اختيار.</span><span dir="ltr">EST. 2024</span></div>
     </section>
-  );
-}
-
-function LoginContent() {
-  const router = useRouter();
-  const params = useSearchParams();
-  const next = params.get("next") ?? "/";
-  const toast = useToast();
-  const [mode, setMode] = useState<"login" | "signup">("login");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  if (!hasBrowserSupabaseEnv()) {
-    return <MissingSupabaseConfig />;
-  }
-
-  const supabase = createClient();
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-
-    const result =
-      mode === "login"
-        ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({
-            email,
-            password,
-            options: {
-              data: { phone },
-              emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
-            },
-          });
-
-    setLoading(false);
-
-    if (result.error) {
-      toast({ title: "فشل تسجيل الدخول", description: result.error.message });
-      return;
-    }
-
-    toast({
-      title: mode === "login" ? "تم تسجيل الدخول" : "تم إنشاء الحساب",
-    });
-    router.refresh();
-    router.push(next);
-  }
-
-  async function google() {
-    await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
-      },
-    });
-  }
-
-  return (
-    <section className="mx-auto flex min-h-[70vh] max-w-md items-center px-4 py-10">
-      <Card className="w-full">
-        <CardHeader>
-          <CardTitle>
-            {mode === "login" ? "تسجيل الدخول" : "إنشاء حساب جديد"}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={submit} className="space-y-4">
-            <Input
-              type="email"
-              placeholder="البريد الإلكتروني"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-            {mode === "signup" ? (
-              <Input
-                type="tel"
-                placeholder="رقم الهاتف"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                required
-                minLength={8}
-                dir="rtl"
-              />
-            ) : null}
-            <Input
-              type="password"
-              placeholder="كلمة المرور"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={6}
-            />
-            <Button className="w-full" disabled={loading}>
-              <Mail className="h-4 w-4" />
-              {loading ? "انتظر..." : mode === "login" ? "دخول" : "تسجيل"}
-            </Button>
-          </form>
-          <Button onClick={google} variant="outline" className="mt-3 w-full">
-            <CircleUserRound className="h-4 w-4" />
-            المتابعة باستخدام Google
-          </Button>
-          <button
-            className="mt-4 w-full text-sm font-semibold text-emerald-700"
-            onClick={() => setMode(mode === "login" ? "signup" : "login")}
-          >
-            {mode === "login"
-              ? "ليس لديك حساب؟ سجل الآن"
-              : "لديك حساب؟ سجل الدخول"}
-          </button>
-        </CardContent>
-      </Card>
+    <section className="mx-auto w-full max-w-md">
+      <Link href="/" className="mb-8 inline-flex items-center gap-2 text-sm text-[#68746d] transition hover:text-[#174c3c] lg:hidden"><ArrowLeft size={16}/> العودة للمتجر</Link>
+      <div className="mb-8"><span className="text-sm font-semibold text-[#a47c36]">مرحبًا بعودتك</span><h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">تسجيل الدخول</h2><p className="mt-3 text-sm leading-6 text-[#68746d]">أدخل بياناتك للوصول إلى حسابك ومتابعة طلباتك.</p></div>
+      <LoginForm next={next ?? '/account'}/>
+      <p className="mt-7 text-center text-sm text-[#68746d]">ليس لديك حساب؟ <Link className="font-bold text-[#174c3c] hover:underline" href="/auth/signup">أنشئ حسابًا جديدًا</Link></p>
+      <p className="mt-10 text-center text-xs text-[#89938d]">بمتابعتك، أنت توافق على شروط الاستخدام وسياسة الخصوصية.</p>
     </section>
-  );
-}
-
-export default function LoginPage() {
-  return (
-    <Suspense
-      fallback={
-        <section className="mx-auto flex min-h-[70vh] max-w-md items-center px-4 py-10">
-          جاري التحميل...
-        </section>
-      }
-    >
-      <LoginContent />
-    </Suspense>
-  );
+  </main>;
 }

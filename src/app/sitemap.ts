@@ -1,17 +1,4 @@
-import type { MetadataRoute } from "next";
-import { createClient } from "@/lib/supabase/server";
-
-export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const base = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
-  const supabase = await createClient();
-  const { data: products } = await supabase.from("products").select("slug, updated_at").eq("status", "active");
-
-  return [
-    { url: base, lastModified: new Date() },
-    { url: `${base}/products`, lastModified: new Date() },
-    ...(products ?? []).map((product) => ({
-      url: `${base}/products/${product.slug}`,
-      lastModified: product.updated_at ? new Date(product.updated_at) : new Date(),
-    })),
-  ];
-}
+import type { MetadataRoute } from 'next';
+import { getProducts } from '@/lib/data';
+export const dynamic='force-dynamic';
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> { const base=process.env.NEXT_PUBLIC_EW_SITE_URL ?? 'http://localhost:3000'; const products=await getProducts({limit:1000}); return [{url:base,lastModified:new Date()}, {url:`${base}/products`,lastModified:new Date()}, ...products.map(p=>({url:`${base}/products/${p.slug}`,lastModified:new Date()}))]; }

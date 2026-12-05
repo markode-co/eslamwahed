@@ -1,80 +1,10 @@
-import Image from "next/image";
-import { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { ShoppingBag, Truck } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { AddToCartButton } from "@/components/store/add-to-cart-button";
-import { ProductSection } from "@/components/store/product-section";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
-import { formatCurrency } from "@/lib/utils/format";
+import { notFound } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import { egp } from '@/lib/utils';
+import { AddToCart } from '@/components/add-to-cart';
+import type { Metadata } from 'next';
+import { ProductGallery } from './product-gallery';
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const { slug } = await params;
-  if (!hasSupabaseEnv()) return { title: "منتج" };
-  const supabase = await createClient();
-  const { data } = await supabase.from("products").select("name, short_description").eq("slug", slug).single();
-  return { title: data?.name ?? "منتج", description: data?.short_description ?? undefined };
-}
+export async function generateMetadata({params}:{params:Promise<{slug:string}>}):Promise<Metadata>{const {slug}=await params;const db=await createClient();if(!db)return {title:'المنتج'};const {data}=await db.from('products').select('name_ar,short_description,image_url,images').eq('slug',slug).eq('status','active').maybeSingle();if(!data)return {title:'المنتج غير موجود'};const gallery=Array.isArray(data.images)?data.images.flatMap((item:unknown)=>typeof item==='string'?[item]:item&&typeof item==='object'&&'url'in item&&typeof item.url==='string'?[item.url]:[]):[];const images=gallery.length?gallery:data.image_url?[data.image_url]:[];return {title:data.name_ar,description:data.short_description??undefined,alternates:{canonical:`/products/${slug}`},openGraph:{title:data.name_ar,description:data.short_description??undefined,images}}}
 
-export default async function ProductDetails({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
-  if (!hasSupabaseEnv()) notFound();
-  const supabase = await createClient();
-  const { data: product } = await supabase.from("products").select("*, categories(*)").eq("slug", slug).eq("status", "active").single();
-  if (!product) notFound();
-
-  const { data: related } = await supabase
-    .from("products")
-    .select("*, categories(*)")
-    .eq("status", "active")
-    .neq("id", product.id)
-    .eq("category_id", product.category_id)
-    .limit(4);
-
-  const images: string[] = product.images?.length ? product.images : ["/product-placeholder.svg"];
-
-  return (
-    <>
-      <section className="mx-auto grid max-w-7xl gap-8 px-4 py-10 md:grid-cols-2">
-        <div className="grid gap-3">
-          <div className="relative aspect-square overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-900">
-            <Image src={images[0]} alt={product.name} fill className="object-cover" priority />
-          </div>
-          <div className="grid grid-cols-4 gap-3">
-            {images.slice(1, 5).map((image: string) => (
-              <div key={image} className="relative aspect-square overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-900">
-                <Image src={image} alt={product.name} fill className="object-cover" />
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="space-y-6">
-          <Badge>{product.categories?.name ?? "منتج"}</Badge>
-          <div>
-            <h1 className="text-4xl font-black">{product.name}</h1>
-            <p className="mt-3 text-lg leading-8 text-zinc-600 dark:text-zinc-300">{product.short_description}</p>
-          </div>
-          <div className="flex items-end gap-3">
-            <strong className="text-3xl text-emerald-700 dark:text-emerald-400">{formatCurrency(product.sale_price ?? product.price)}</strong>
-            {product.sale_price ? <span className="text-zinc-400 line-through">{formatCurrency(product.price)}</span> : null}
-          </div>
-          <div className="grid gap-4 rounded-lg border border-zinc-200 p-4 text-sm dark:border-zinc-800">
-            <p>المخزون: <strong>{product.stock}</strong></p>
-            {product.colors?.length ? <p>الألوان: {product.colors.join("، ")}</p> : null}
-            {product.sizes?.length ? <p>المقاسات: {product.sizes.join("، ")}</p> : null}
-            <p className="flex items-center gap-2 text-emerald-700"><Truck className="h-4 w-4" /> الدفع عند الاستلام مع حساب الشحن في صفحة الدفع</p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <AddToCartButton productId={product.id} disabled={product.stock <= 0} size="lg"><ShoppingBag className="h-5 w-5" /> أضف للسلة</AddToCartButton>
-            <AddToCartButton productId={product.id} disabled={product.stock <= 0} size="lg" variant="secondary">شراء الآن</AddToCartButton>
-          </div>
-          <div className="prose prose-zinc max-w-none dark:prose-invert">
-            <p>{product.description}</p>
-          </div>
-        </div>
-      </section>
-      <ProductSection title="منتجات مشابهة" products={related ?? []} />
-    </>
-  );
-}
+export default async function ProductPage({params}:{params:Promise<{slug:string}>}){const {slug}=await params;const db=await createClient();if(!db)notFound();const {data}=await db.from('products').select('*,category:categories(name_ar),brand:brands(name)').eq('slug',slug).eq('status','active').maybeSingle();if(!data)notFound();const gallery=Array.isArray(data.images)?data.images.flatMap((item:unknown)=>typeof item==='string'?[{url:item}]:item&&typeof item==='object'&&'url'in item&&typeof item.url==='string'?[{url:item.url}]:[]):[];const images=gallery.length?gallery:data.image_url?[{url:data.image_url}]:[];const mainImage=images[0]?.url??null;const base=process.env.NEXT_PUBLIC_EW_SITE_URL??'http://localhost:3000';const productJson=JSON.stringify({'@context':'https://schema.org','@type':'Product',name:data.name_ar,description:data.short_description??undefined,image:images.map((image:{url:string})=>image.url),sku:data.sku??undefined,offers:{'@type':'Offer',priceCurrency:'EGP',price:data.price,availability:data.stock>0?'https://schema.org/InStock':'https://schema.org/OutOfStock',url:`${base}/products/${data.slug}`}}).replace(/</g,'\\u003c');return <main className="mx-auto grid max-w-6xl gap-10 px-5 py-12 md:grid-cols-2"><script type="application/ld+json" dangerouslySetInnerHTML={{__html:productJson}}/><ProductGallery images={images} name={data.name_ar}/><div className="py-5"><p className="text-sm text-[#a47c36]">{data.brand?.name??data.category?.name_ar??'معدات الحلاقة'}</p><h1 className="mt-3 text-3xl font-bold">{data.name_ar}</h1><p className="mt-5 text-2xl font-bold text-[#174c3c]">{egp(data.price)}</p><p className="mt-6 leading-8 text-[#68746d]">{data.description_ar??data.short_description??''}</p><p className="mt-5 text-sm">{data.stock>0?`متوفر — ${data.stock} قطعة`:'غير متوفر حاليًا'}</p><AddToCart product={{id:data.id,name:data.name_ar,slug:data.slug,price:data.price,image:mainImage,disabled:!data.stock}}/><p className="mt-4 text-xs text-[#68746d]">الدفع عند الاستلام متاح؛ تأكيد توفر المنتج يتم عند إرسال الطلب.</p></div></main>}

@@ -1,53 +1,44 @@
-import { revalidatePath } from "next/cache";
-import { Button } from "@/components/ui/button";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { requireAdmin } from "@/lib/supabase/queries";
-import { createClient } from "@/lib/supabase/server";
-import { formatCurrency, formatDate } from "@/lib/utils/format";
+import { requireDashboardRole } from '@/lib/auth/dashboard';
+import { dashboardSections } from '@/lib/auth/roles';
+import { egp } from '@/lib/utils';
+import { OrderStatusForm } from './status-form';
 
-async function updateStatus(formData: FormData) {
-  "use server";
-  await requireAdmin();
-  const supabase = await createClient();
-  await supabase.from("orders").update({ status: formData.get("status") }).eq("id", formData.get("id"));
-  revalidatePath("/admin/orders");
-}
+export default async function AdminOrders(){
+  const {db}=await requireDashboardRole(dashboardSections.orders);
+  const {data:orders}=await db.from('orders')
+    .select('id,order_number,customer_name,customer_phone,governorate,total,status,payment_status,payment_method,created_at,payment_proofs(storage_path,status,created_at)')
+    .order('created_at',{ascending:false}).limit(100);
 
-export default async function AdminOrdersPage() {
-  await requireAdmin();
-  const supabase = await createClient();
-  const { data: orders } = await supabase.from("orders").select("*, order_items(*)").order("created_at", { ascending: false });
+  const paymentLabels:Record<string,string>={cod:'الدفع عند الاستلام',instapay:'إنستا باي',vodafone_cash:'فودافون كاش',bank_transfer:'تحويل بنكي'};
 
-  return (
-    <section className="mx-auto max-w-7xl px-4 py-10">
-      <h1 className="mb-6 text-3xl font-black">إدارة الطلبات</h1>
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-        <Table>
-          <THead><TR><TH>رقم الطلب</TH><TH>العميل</TH><TH>الهاتف</TH><TH>الإجمالي</TH><TH>الحالة</TH><TH>التاريخ</TH><TH /></TR></THead>
-          <TBody>
-            {orders?.map((order) => (
-              <TR key={order.id}>
-                <TD className="font-bold">#{order.order_number}</TD>
-                <TD>{order.customer_name}</TD>
-                <TD>{order.phone}</TD>
-                <TD>{formatCurrency(order.total)}</TD>
-                <TD><Badge>{order.status}</Badge></TD>
-                <TD>{formatDate(order.created_at)}</TD>
-                <TD>
-                  <form action={updateStatus} className="flex gap-2">
-                    <input type="hidden" name="id" value={order.id} />
-                    <select name="status" defaultValue={order.status} className="h-9 rounded-md border border-zinc-200 bg-white px-2 dark:border-zinc-800 dark:bg-zinc-950">
-                      <option value="pending">pending</option><option value="confirmed">confirmed</option><option value="shipping">shipping</option><option value="delivered">delivered</option><option value="cancelled">cancelled</option>
-                    </select>
-                    <Button size="sm">حفظ</Button>
-                  </form>
-                </TD>
-              </TR>
-            ))}
-          </TBody>
-        </Table>
-      </div>
-    </section>
-  );
+  const rows=await Promise.all((orders??[]).map(async o=>{
+    const proofs=Array.isArray(o.payment_proofs)?o.payment_proofs:[];
+    const proof=proofs[0];
+    let proofUrl='';
+    if(proof?.storage_path){
+      const {data}=await db.storage.from('payment-proofs').createSignedUrl(proof.storage_path,3600);
+      proofUrl=data?.signedUrl??'';
+    }
+    return {...o,proofUrl,proofStatus:proof?.status??null};
+  }));
+
+  return <main className="mx-auto max-w-7xl px-5 py-10">
+    <h1 className="text-3xl font-bold">الطلبات</h1>
+    <p className="mt-2 text-sm text-[#68746d]">أحدث الطلبات المسجلة وإثباتات الدفع</p>
+    <div className="mt-8 grid gap-3">
+      {rows.map(o=><article key={o.id} className="grid gap-3 rounded-xl bg-white p-5 sm:grid-cols-[.35fr_1.1fr_.65fr_.55fr_1.1fr]">
+        <b>#{o.order_number}</b>
+        <div><span className="block">{o.customer_name} · {o.customer_phone}</span><small className="text-[#68746d]">{o.governorate}</small></div>
+        <div><span className="block">{egp(o.total)}</span><small className="text-[#68746d]">{paymentLabels[o.payment_method]??o.payment_method}</small></div>
+        <div className="text-sm">
+          {o.proofUrl
+            ?<a href={o.proofUrl} target="_blank" rel="noreferrer" className="font-bold text-[#174c3c] underline">عرض الإيصال</a>
+            :<span className="text-[#68746d]">{o.payment_method==='cod'?'لا يلزم إيصال':'لا يوجد إيصال'}</span>}
+          {o.proofStatus&&<small className="mt-1 block text-[#68746d]">حالة الإيصال: {o.proofStatus==='approved'?'مقبول':o.proofStatus==='rejected'?'مرفوض':'قيد المراجعة'}</small>}
+        </div>
+        <OrderStatusForm id={o.id} status={o.status} payment={o.payment_status}/>
+      </article>)}
+      {!rows.length&&<p className="rounded-xl bg-white p-8 text-center text-sm text-[#68746d]">لا توجد طلبات حاليًا.</p>}
+    </div>
+  </main>
 }

@@ -1,75 +1,19 @@
-import Link from "next/link";
-import { Hero } from "@/components/store/hero";
-import { ProductSection } from "@/components/store/product-section";
-import { Countdown } from "@/components/store/countdown";
-import { Card } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
-import {
-  getHomeData,
-  getSessionProfile,
-  isStoreAdminEmail,
-} from "@/lib/supabase/queries";
+import Link from 'next/link';
+import { ArrowLeft, BadgeCheck, Truck, Headphones, ShieldCheck, Sparkles } from 'lucide-react';
+import { getCategories, getProducts } from '@/lib/data';
+import { ProductCard } from '@/components/product-card';
+import Image from 'next/image';
+import { createClient } from '@/lib/supabase/server';
+import { StorefrontBanners } from '@/components/storefront-banners';
 
-export default async function Home() {
-  const [{ featured, newest, best, categories, reviews }, { user }] =
-    await Promise.all([getHomeData(), getSessionProfile()]);
-
-  return (
-    <>
-      <Hero isLoggedIn={Boolean(user)} isAdmin={isStoreAdminEmail(user?.email)} />
-      <Countdown />
-      <section className="mx-auto max-w-7xl px-4 py-10">
-        <h2 className="mb-5 text-2xl font-black">الأقسام</h2>
-        {categories.length ? (
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            {categories.map((category) => (
-              <Link
-                key={category.id}
-                href={`/products?category=${category.slug}`}
-                className="rounded-lg border border-zinc-200 bg-white p-5 font-bold transition hover:border-emerald-500 dark:border-zinc-800 dark:bg-zinc-950"
-              >
-                {category.name}
-                {category.description ? (
-                  <span className="mt-2 block text-sm font-normal text-zinc-500">
-                    {category.description}
-                  </span>
-                ) : null}
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title="لم تتم إضافة أقسام بعد"
-            description="أضف الأقسام من Supabase أو لوحة التحكم لتظهر هنا."
-          />
-        )}
-      </section>
-      <ProductSection title="المنتجات المميزة" products={featured} />
-      <ProductSection title="وصل حديثا" products={newest} />
-      <ProductSection title="الأكثر مبيعا" products={best} />
-      <section className="mx-auto max-w-7xl px-4 py-10">
-        <h2 className="mb-5 text-2xl font-black">تقييمات العملاء</h2>
-        {reviews.length ? (
-          <div className="grid gap-4 md:grid-cols-3">
-            {reviews.map((review) => (
-              <Card key={review.id} className="p-5">
-                <p className="text-amber-500">★★★★★</p>
-                <p className="mt-3 text-sm leading-7 text-zinc-600 dark:text-zinc-300">
-                  {review.comment}
-                </p>
-                <strong className="mt-4 block">
-                  {review.profiles?.full_name ?? "عميل"}
-                </strong>
-              </Card>
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title="لا توجد تقييمات حتى الآن"
-            description="بعد أن يراجع العملاء المنتجات ستظهر التقييمات هنا مباشرة."
-          />
-        )}
-      </section>
-    </>
-  );
+export default async function HomePage() {
+  const [products,categories,db] = await Promise.all([getProducts({limit:8}),getCategories(),createClient()]);
+  const now=new Date().toISOString();const {data:banners}=db?await db.from('banners').select('id,title,subtitle,image_desktop,image_mobile,href,position,starts_at,ends_at').eq('active',true).or(`starts_at.is.null,starts_at.lte.${now}`).or(`ends_at.is.null,ends_at.gte.${now}`).order('position').limit(5):{data:[]};
+  return <main>
+    <StorefrontBanners banners={banners??[]}/>
+    <section className="relative isolate overflow-hidden bg-[#173f34] text-white"><div className="absolute inset-0 -z-10 opacity-20" style={{ backgroundImage: 'radial-gradient(circle at 15% 15%, #c9a563 0, transparent 30%), radial-gradient(circle at 85% 80%, #508c69 0, transparent 35%)' }}/><div className="mx-auto grid min-h-[520px] max-w-7xl items-center gap-8 px-5 py-16 md:grid-cols-[1.1fr_.9fr] lg:min-h-[610px] lg:px-8"><div className="max-w-2xl"><div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[.06] px-4 py-2 text-xs text-[#e1c789]"><Sparkles size={14}/> متجر الحلاق المحترف</div><h1 className="text-4xl font-bold leading-[1.35] tracking-tight sm:text-5xl lg:text-[62px]">كل ما يحتاجه<br/>الحلاق <span className="text-[#dfbf78]">في مكان واحد.</span></h1><p className="mt-6 max-w-xl text-base leading-8 text-white/70 sm:text-lg">معدات احترافية، أدوات دقيقة، ومنتجات عناية مختارة بعناية لتمنحك تجربة حلاقة تليق بعملائك.</p><div className="mt-9 flex flex-wrap gap-3"><Link href="/products" className="inline-flex items-center gap-3 rounded-xl bg-[#d2b36f] px-6 py-3.5 font-bold text-[#173329] transition hover:bg-[#e2c98f]">اكتشف المنتجات <ArrowLeft size={18}/></Link><Link href="/products?category=salon" className="rounded-xl border border-white/25 px-6 py-3.5 font-semibold transition hover:bg-white/10">جهّز صالونك</Link></div><div className="mt-10 flex flex-wrap gap-x-7 gap-y-3 text-xs text-white/65"><span className="flex items-center gap-2"><BadgeCheck size={16} className="text-[#ddc27f]"/> منتجات مختارة</span><span className="flex items-center gap-2"><Truck size={16} className="text-[#ddc27f]"/> توصيل لكل مصر</span><span className="flex items-center gap-2"><ShieldCheck size={16} className="text-[#ddc27f]"/> شراء آمن</span></div></div><div className="relative mx-auto hidden h-[390px] w-full max-w-[430px] md:block"><div className="absolute inset-5 rotate-3 rounded-[38px] border border-[#dfbf78]/40"/><div className="absolute inset-10 grid place-items-center overflow-hidden rounded-[32px] bg-gradient-to-br from-[#315d4b] via-[#214738] to-[#102d24] shadow-2xl"><div className="text-center"><div className="mx-auto grid size-36 place-items-center rounded-full border border-[#d2b36f]/35 bg-white/[.04]"><span className="text-7xl">✂</span></div><p className="mt-7 text-xs tracking-[.35em] text-[#ddc27f]">ESLAM WAHED</p><p className="mt-2 text-sm text-white/60">احتراف يبدأ من التفاصيل</p></div></div><div className="absolute -bottom-1 -left-2 rounded-2xl border border-white/10 bg-[#204637] px-5 py-4 shadow-xl"><div className="flex items-center gap-3"><Headphones className="text-[#dfbf78]"/><span><b className="block text-sm">معدات أصلية</b><small className="text-xs text-white/60">مختارة للمحترفين</small></span></div></div></div></div></section>
+    <section className="mx-auto max-w-7xl px-5 py-16 lg:px-8"><div className="mb-8 flex items-end justify-between"><div><p className="text-xs font-bold tracking-[.2em] text-[#a47c36]">اكتشف تشكيلتنا</p><h2 className="mt-2 text-2xl font-bold sm:text-3xl">تسوّق حسب القسم</h2></div><Link className="hidden items-center gap-2 text-sm font-semibold text-[#174c3c] sm:flex" href="/products">كل الأقسام <ArrowLeft size={16}/></Link></div>{categories.length?<div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">{categories.map((c,index) => <Link href={`/products?category=${c.slug}`} key={c.id} className="group relative min-h-44 overflow-hidden rounded-2xl bg-[#e8ebe5] p-4 transition hover:bg-[#dce3da] sm:min-h-56 sm:p-6">{c.image_url&&<><Image src={c.image_url} alt="" fill sizes="(max-width:640px) 50vw, 25vw" className="-z-10 object-cover opacity-55 transition group-hover:scale-105"/><div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#102d24]/80 to-transparent"/></>}<span className={`text-xs font-semibold ${c.image_url?'text-white/80':'text-[#af8e51]'}`}>{String(index+1).padStart(2,'0')}</span><div className="mt-12 flex items-end justify-between gap-2 sm:mt-20"><div><p className={`text-[9px] tracking-[.15em] sm:text-[10px] ${c.image_url?'text-white/70':'text-[#768079]'}`}>ESLAM WAHED COLLECTION</p><h3 className={`mt-1 font-bold sm:text-lg ${c.image_url?'text-white':''}`}>{c.name_ar}</h3></div><span className="grid size-8 shrink-0 place-items-center rounded-full bg-white text-[#174c3c] transition group-hover:bg-[#174c3c] group-hover:text-white"><ArrowLeft size={15}/></span></div></Link>)}</div>:<div className="rounded-xl bg-[#edf0eb] p-6 text-sm text-[#68746d]">تُضاف الأقسام قريبًا.</div>}</section>
+    <section className="mx-auto max-w-7xl px-5 py-10 lg:px-8"><div className="mb-8 flex items-end justify-between"><div><p className="text-xs font-bold tracking-[.2em] text-[#a47c36]">اختياراتنا لك</p><h2 className="mt-2 text-2xl font-bold sm:text-3xl">منتجات مميزة</h2></div><Link className="hidden items-center gap-2 text-sm font-semibold text-[#174c3c] sm:flex" href="/products">عرض الكل <ArrowLeft size={16}/></Link></div>{products.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">{products.slice(0,8).map((product)=><ProductCard key={product.id} product={product}/>)}</div> : <div className="rounded-2xl border border-dashed border-[#c9d0c9] bg-white px-6 py-12 text-center"><p className="font-bold">قريبًا — نجهّز لك أفضل الاختيارات</p><p className="mt-2 text-sm text-[#68746d]">ستظهر المنتجات هنا بمجرد ربط قاعدة البيانات وإضافة المنتجات من لوحة الإدارة.</p></div>}</section>
+    <section className="mx-auto max-w-7xl px-5 py-16 lg:px-8"><div className="grid gap-3 sm:grid-cols-3">{[{i:Truck,h:'توصيل موثوق',p:'نوصل طلبك إلى جميع محافظات مصر.'},{i:ShieldCheck,h:'اختيار بجودة عالية',p:'منتجات مختارة بعناية للحلاق المحترف.'},{i:Headphones,h:'خدمة تساعدك',p:'نحن هنا لمساعدتك في اختيار الأنسب.'}].map(({i:Icon,h,p})=><div key={h} className="flex gap-4 rounded-2xl bg-[#edf0eb] p-5"><Icon className="mt-1 shrink-0 text-[#174c3c]"/><div><b>{h}</b><p className="mt-1 text-sm leading-6 text-[#68746d]">{p}</p></div></div>)}</div></section>
+  </main>;
 }

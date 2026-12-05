@@ -1,13 +1,5 @@
-import { notFound } from "next/navigation";
-import { ProductForm } from "@/components/admin/product-form";
-import { requireAdmin } from "@/lib/supabase/queries";
-import { createClient } from "@/lib/supabase/server";
-
-export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireAdmin();
-  const { id } = await params;
-  const supabase = await createClient();
-  const { data: product } = await supabase.from("products").select("*").eq("id", id).single();
-  if (!product) notFound();
-  return <section className="mx-auto max-w-3xl px-4 py-10"><h1 className="mb-6 text-3xl font-black">تعديل المنتج</h1><ProductForm product={product} /></section>;
-}
+import { requireDashboardRole } from '@/lib/auth/dashboard';
+import { dashboardSections } from '@/lib/auth/roles';
+import { notFound } from 'next/navigation';
+import { ProductEditForm } from './product-edit-form';
+export default async function EditProductPage({params}:{params:Promise<{id:string}>}){const {id}=await params;const {db}=await requireDashboardRole(dashboardSections.products);if(!db)notFound();const [{data:product},{data:categories},{data:brands}]=await Promise.all([db.from('products').select('id,name_ar,slug,sku,category_id,brand_id,price,image_url,images,short_description,description_ar,status,is_new,is_featured').eq('id',id).maybeSingle(),db.from('categories').select('id,name_ar').eq('active',true).order('position'),db.from('brands').select('id,name').eq('active',true).order('name')]);if(!product)notFound();return <main className="mx-auto max-w-4xl px-5 py-10"><h1 className="text-3xl font-bold">تعديل المنتج</h1><ProductEditForm product={product} categories={categories??[]} brands={brands??[]}/></main>}
