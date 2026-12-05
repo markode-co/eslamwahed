@@ -20,10 +20,10 @@ export function LoginForm({ next }: { next: string }) {
   async function submit(data: FormData) {
     setBusy(true); setError('');
     try {
-      const db = createClient();
-      const { error: authError } = await db.auth.signInWithPassword({ email: String(data.get('email')).trim(), password: String(data.get('password')) });
-      if (authError) throw authError;
-      window.location.assign(safeNext);
+      const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: String(data.get('email')).trim(), password: String(data.get('password')) }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? 'تعذر تسجيل الدخول. تحقق من بياناتك وحاول مرة أخرى.');
+      window.location.replace(safeNext);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذر تسجيل الدخول. تحقق من بياناتك وحاول مرة أخرى.');
       setBusy(false);
@@ -50,7 +50,7 @@ export function LoginForm({ next }: { next: string }) {
     <form action={submit} className="grid gap-5">
       <label className="grid gap-2 text-sm font-semibold text-[#303b35]">البريد الإلكتروني<span className="relative"><Mail size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#99a39c]"/><input name="email" type="email" required autoComplete="email" placeholder="name@example.com" dir="ltr" className="w-full rounded-xl border border-[#dfe4df] bg-[#fcfdfb] py-3.5 pl-4 pr-11 text-left text-sm font-normal outline-none transition placeholder:text-[#aab2ac] focus:border-[#477963] focus:ring-4 focus:ring-[#174c3c]/[.08]"/></span></label>
       <label className="grid gap-2 text-sm font-semibold text-[#303b35]">كلمة المرور<span className="relative"><LockKeyhole size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#99a39c]"/><input name="password" type={showPassword?'text':'password'} required autoComplete="current-password" placeholder="أدخل كلمة المرور" className="w-full rounded-xl border border-[#dfe4df] bg-[#fcfdfb] py-3.5 pl-12 pr-11 text-sm font-normal outline-none transition placeholder:text-[#aab2ac] focus:border-[#477963] focus:ring-4 focus:ring-[#174c3c]/[.08]"/><button type="button" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?'إخفاء كلمة المرور':'إظهار كلمة المرور'} className="absolute left-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#89958d] hover:bg-[#f1f4f1]">{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></span></label>
-      <div className="-mt-2 flex justify-start"><a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer" className="text-xs font-medium text-[#527563] hover:underline">هل نسيت كلمة المرور؟</a></div>
+      <div className="-mt-2 flex justify-start"><a href="/auth/forgot-password" className="text-xs font-medium text-[#527563] hover:underline">هل نسيت كلمة المرور؟</a></div>
       {searchParams.get('error')&&<p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">تعذر إكمال تسجيل الدخول عبر Google. حاول مرة أخرى.</p>}
       {error&&<p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       <button disabled={busy||googleBusy} className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-[#174c3c] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#174c3c]/15 transition hover:bg-[#10382b] focus:outline-none focus:ring-4 focus:ring-[#174c3c]/20 disabled:cursor-wait disabled:opacity-60">{busy&&<LoaderCircle size={18} className="animate-spin"/>}{busy?'جارٍ تسجيل الدخول…':'تسجيل الدخول'}</button>

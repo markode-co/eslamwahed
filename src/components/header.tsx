@@ -6,7 +6,11 @@ import { canAccessDashboard } from '@/lib/auth/roles';
 
 export async function Header() {
   const db = await createClient();
-  const { data: { user } } = db ? await db.auth.getUser() : { data: { user: null } };
+  // The header only needs account state for navigation; getSession reads the
+  // signed cookie without an extra auth network round trip. Protected pages
+  // still verify the user on the server with getUser().
+  const { data: { session } } = db ? await db.auth.getSession() : { data: { session: null } };
+  const user = session?.user ?? null;
   let showDashboard = false;
   if (db && user) {
     const { data } = await db.from('user_roles').select('role').eq('user_id', user.id).maybeSingle();
