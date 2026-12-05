@@ -13,4 +13,4 @@ export async function middleware(request: NextRequest) {
   return response;
 }
 
-export const config={matcher:['/admin/:path*','/account/:path*','/api/admin/:path*','/api/orders','/auth/callback','/auth/logout']};
+export const config={matcher:['/admin/:path*','/account/:path*','/api/admin/:path*','/api/orders']};

@@ -29,16 +29,7 @@ export function SignupForm() {
 
   async function signInWithGoogle() {
     setGoogleBusy(true); setMessage('');
-    try {
-      const db = createClient();
-      const callback = new URL('/auth/callback', window.location.origin);
-      callback.searchParams.set('next', '/account');
-      const { error } = await db.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: callback.toString(), queryParams: { prompt: 'select_account' } } });
-      if (error) throw error;
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : 'تعذر بدء التسجيل عبر Google. حاول مرة أخرى.');
-      setGoogleBusy(false);
-    }
+    window.location.assign('/auth/google?next=%2Faccount');
   }
 
   return <div className="rounded-[1.6rem] border border-black/[.06] bg-white p-5 shadow-[0_18px_60px_rgba(24,53,41,.08)] sm:p-7">
